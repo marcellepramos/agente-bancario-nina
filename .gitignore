@@ -1,0 +1,7 @@
+.env
+conta.json
+log.txt
+sessoes/
+__pycache__/
+.pytest_cache/
+*.pyc
