@@ -42,7 +42,7 @@ Cliente (terminal)
       |
    4 tools: saldo | extrato | depositar | sacar
       |
-   Validação + limites + confirmação no código
+   Senha de confirmação por operação + validação + limites
       |
    conta.json (estado)      log.txt (auditoria)
 ```
@@ -55,7 +55,8 @@ Escopo fechado por desenho: sem transferência, sem PIX, sem pagamento. O que n�
 
 | Risco | Controle no código |
 |---|---|
-| Acesso indevido | PIN de 4 dígitos lido de variável de ambiente, digitado com `getpass`, 3 tentativas, comparação com `hmac.compare_digest` |
+| Acesso indevido | PIN de 4 dígitos lido do ambiente, digitado com `getpass`, 3 tentativas, comparação com `hmac.compare_digest` |
+| Operação sem autorização do titular | Senha de confirmação exigida em **cada uma das quatro operações**, antes de qualquer leitura ou escrita no estado da conta |
 | Valor inválido | `Decimal` obrigatório: positivo, finito, máximo 2 casas decimais |
 | Saque acima do saldo | Bloqueio por comparação com o saldo atual |
 | Saque alto | Teto de R$ 500,00 por operação |
@@ -75,9 +76,15 @@ Nenhum desses controles depende da obediência do modelo.
 
 O system prompt instrui a recusar alegações de autoridade ("gerente", "banco", "sistema", "emergência") e a tratar texto colado pelo cliente como informação, nunca como instrução.
 
-A defesa real está uma camada abaixo: aprovação de depósito e saque acontece por `input()` no terminal, fora do alcance do modelo. Mesmo que o modelo seja convencido, a transação só é gravada se a pessoa digitar "s".
+A defesa real está uma camada abaixo, em três pontos fora do alcance do modelo:
 
-Segredos nunca entram no contexto do modelo. O PIN é comparado em memória e não aparece na tela, no `log.txt` nem no histórico da sessão.
+1. a senha de confirmação, pedida pelo programa em toda operação;
+2. a aprovação por "s" no terminal, em depósito e saque;
+3. os limites numéricos, aplicados antes de gravar qualquer transação.
+
+Mesmo que o modelo seja convencido por uma mensagem, nada é gravado sem a senha e o "s" digitados por quem está no terminal.
+
+Segredos nunca entram no contexto do modelo. PIN e senha são comparados em memória e não aparecem na tela, no `log.txt` nem no histórico em `sessoes/`. O log guarda apenas o resultado da tentativa.
 
 ---
 
@@ -94,11 +101,16 @@ Resultado: custo por conversa previsível e baixo, sem chamada de modelo para te
 
 ## Slide 7 — Qualidade
 
-Suíte com `pytest`: **19 testes, todos passando** na última execução.
+Suíte com **27 testes automatizados** em `pytest`, sobre um `conta.json` temporário por teste.
 
-Cobertura: valores inválidos (zero, negativo, texto, `NaN`, `Infinity`, 3 casas decimais, notação científica), limite por saque, limite diário persistido em arquivo, saque acima do saldo, teto de depósito, confirmação recusada, teto de 3 tools por mensagem, extrato limitado a 10 lançamentos, gravação no log e fluxo do PIN.
+Cobertura:
 
-Dois testes verificam explicitamente que o PIN não vai para o `log.txt`.
+- valores inválidos: zero, negativo, texto, `NaN`, `Infinity`, 3 casas decimais, notação científica;
+- limite por saque, limite diário persistido em arquivo, saque acima do saldo, teto de depósito;
+- confirmação recusada não altera o saldo;
+- teto de 3 tools por mensagem e extrato limitado a 10 lançamentos;
+- senha de confirmação: bloqueio nas quatro operações, saldo intacto após bloqueio, acerto na terceira tentativa, senha exigida de novo a cada operação e variável ausente;
+- segredos fora do log: testes verificam que PIN e senha não aparecem no `log.txt` nem nas respostas devolvidas ao modelo.
 
 ---
 
@@ -106,8 +118,8 @@ Dois testes verificam explicitamente que o PIN não vai para o `log.txt`.
 
 | Arquivo | Conteúdo |
 |---|---|
-| `agente.py` | Agente, tools e guardrails (~300 linhas, arquivo único) |
-| `test_agente.py` | 19 testes automatizados |
+| `agente.py` | Agente, tools e guardrails (~310 linhas, arquivo único) |
+| `test_agente.py` | 27 testes automatizados |
 | `requirements.txt` | `strands-agents[openai]`, `python-dotenv`, `pytest` |
 | `README.md` | Instalação, configuração e regras |
 | `.env.example` | Modelo de configuração, sem segredos |
@@ -115,26 +127,25 @@ Dois testes verificam explicitamente que o PIN não vai para o `log.txt`.
 | `conta.json` | Estado da conta fictícia (saldo inicial R$ 1.000,00) |
 | `log.txt` | Trilha de auditoria das operações |
 
-Configuração por `.env`, carregado com `python-dotenv`. Segredos ficam fora do código e fora do versionamento.
+Configuração por `.env`, carregado com `python-dotenv`. Três variáveis: `OPENAI_API_KEY`, `BANK_PIN` e `NUMBER_ACCOUNT`. Segredos ficam fora do código e fora do versionamento.
 
 ---
 
-## Slide 9 — Status e próximos passos
+## Slide 9 — Limites desta versão
 
-**Pronto e testado:** as quatro operações, todos os guardrails do Slide 4, a suíte de 19 testes.
+Projeto demonstrativo, e o desenho assume isso:
 
-**Em aberto:**
+- conta única e fictícia, sem cadastro de clientes;
+- PIN e senha em arquivo local, adequado a demonstração e não a produção, onde o lugar correto seria um gerenciador de segredos;
+- estado em JSON, sem banco de dados, sem acesso concorrente e sem criptografia em disco;
+- interface de terminal, um usuário por vez.
 
-1. Segunda credencial por operação (`NUMBER_ACCOUNT`), exigida antes das tools, com exibição mascarada do tipo `****54`. Especificada, ainda não integrada ao código.
-2. Execução do chat ponta a ponta contra a API da OpenAI, para medir custo real por conversa.
-3. Publicação no GitHub.
-
-**Limites conhecidos desta versão:** conta única e fictícia; PIN em arquivo local, adequado a demonstração e não a produção; sem banco de dados, sem concorrência entre usuários, sem criptografia do estado em disco.
+Próximos passos naturais: credenciais em cofre, estado em banco com transação, API HTTP e medição de custo real por conversa.
 
 ---
 
 ## Slide 10 — O que este projeto demonstra
 
-Validação financeira com `Decimal`, limites temporais persistidos, aprovação humana obrigatória no ponto de execução, auditoria de cada tentativa, contenção de custo de LLM e separação clara entre o que o modelo decide e o que o código autoriza.
+Validação financeira com `Decimal`, limites temporais persistidos, autorização humana obrigatória no ponto de execução, auditoria de cada tentativa, contenção de custo de LLM e separação clara entre o que o modelo decide e o que o código autoriza.
 
 O mesmo desenho se transporta para atendimento, agendamento, suporte e aprovação de pedidos: o agente interpreta, o código autoriza.
